@@ -8,6 +8,7 @@ export const exportCentralYearlySummaryReportExcel = async ({
   vines = [],
   webAppUrl,
   selectedYear = new Date().getFullYear(),
+  selectedVine = "",
 }) => {
   const months = [
     "JANUARY",
@@ -45,20 +46,26 @@ export const exportCentralYearlySummaryReportExcel = async ({
   };
 
   const yearData = await fetchYearlyData();
+  const isVineScoped = selectedVine !== "" && selectedVine != null;
+  const selectedVineInfo = vines.find((vine) => String(vine.id) === String(selectedVine));
+  const getMonthRows = (monthName) =>
+    (yearData[monthName] || []).filter(
+      (row) => !isVineScoped || String(row.v_id) === String(selectedVine)
+    );
   const uniqueMembers = new Map();
 
-  Object.values(yearData).forEach((rows = []) => {
+  months.forEach((month) => {
+    const rows = getMonthRows(month);
     rows.forEach((row) => {
       if (!row?.id) return;
       const key = String(row.id);
       if (!uniqueMembers.has(key)) {
-        uniqueMembers.set(key, { id: row.id, first_name: row.first_name || "", last_name: row.last_name || "", is_reg: isChecked(row.is_reg), v_id: row.v_id ?? "", type: String(row.type || "").trim() || "disciple", ...row });
+        uniqueMembers.set(key, { ...row, id: row.id, first_name: row.first_name || "", last_name: row.last_name || "", is_reg: isChecked(row.is_reg), v_id: row.v_id ?? "", type: String(row.type || "").trim() || "disciple" });
       }
     });
   });
 
   const members = Array.from(uniqueMembers.values());
-  const getMonthRows = (monthName) => yearData[monthName] || [];
   const hasAttendance = (member, attendance) =>
     weekFields.some((week) => String(member[week] || "").toUpperCase().includes(attendance.toUpperCase()));
   const getMonthlyUniqueAttendance = (monthName, attendance, vineIds = null) => {
@@ -86,24 +93,43 @@ export const exportCentralYearlySummaryReportExcel = async ({
     return uniqueIds.size;
   };
   const countByVineCategory = (vineIds) => members.filter((m) => vineIds.includes(Number(m.v_id))).length;
-  const countFieldForMonth = (field, monthName) => new Set((getMonthRows(monthName) || []).filter((row) => String(row[field] || "").trim() !== "").map((row) => String(row.id))).size;
+  const countFieldForMonth = (field, monthName) => new Set(getMonthRows(monthName).filter((row) => String(row[field] || "").trim() !== "").map((row) => String(row.id))).size;
   const countYearlyField = (field) => {
     const uniqueIds = new Set();
     months.forEach((month) => {
-      (yearData[month] || []).forEach((row) => {
+      getMonthRows(month).forEach((row) => {
         const id = String(row.id || "").trim();
         if (String(row[field] || "").trim() !== "" && id) uniqueIds.add(id);
       });
     });
     return uniqueIds.size;
   };
-  const totalOnsite = new Set([...Array.from(new Set((months.flatMap((month) => (yearData[month] || []).map((row) => String(row.id)))))).filter((id) => (months.some((month) => (yearData[month] || []).some((row) => String(row.id) === id && hasAttendance(row, "ONSITE")))))]).size;
-  const totalOnline = new Set([...Array.from(new Set((months.flatMap((month) => (yearData[month] || []).map((row) => String(row.id)))))).filter((id) => (months.some((month) => (yearData[month] || []).some((row) => String(row.id) === id && hasAttendance(row, "ONLINE")))))]).size;
-  const totalSundayAttendance = new Set([...Array.from(new Set((months.flatMap((month) => (yearData[month] || []).map((row) => String(row.id)))))).filter((id) => (months.some((month) => (yearData[month] || []).some((row) => String(row.id) === id && (hasAttendance(row, "ONSITE") || hasAttendance(row, "ONLINE"))))))]).size;
+  const getYearlyUniqueAttendance = (predicate) => {
+    const uniqueIds = new Set();
+    months.forEach((month) => {
+      getMonthRows(month).forEach((row) => {
+        const id = String(row.id || "").trim();
+        if (id && predicate(row)) uniqueIds.add(id);
+      });
+    });
+    return uniqueIds.size;
+  };
+  const totalOnsite = getYearlyUniqueAttendance((row) => hasAttendance(row, "ONSITE"));
+  const totalOnline = getYearlyUniqueAttendance((row) => hasAttendance(row, "ONLINE"));
+  const totalSundayAttendance = getYearlyUniqueAttendance(
+    (row) => hasAttendance(row, "ONSITE") || hasAttendance(row, "ONLINE")
+  );
+  const yearlyActiveMembers = totalSundayAttendance;
 
-  const departmentTotals = [
+  const departmentTotals = isVineScoped ? [
     ["I. Church Attendance", "TOTAL"],
-    ["2026 Target", ""],
+    ["Vine", selectedVineInfo?.name || `Vine #${selectedVine}`],
+    ["Members", members.length],
+    ["Registered Members", members.filter((member) => member.is_reg).length],
+    ["Active Members", yearlyActiveMembers],
+  ] : [
+    ["I. Church Attendance", "TOTAL"],
+    [`${selectedYear} Target`, ""],
     ["Registered Disciples", members.length],
     ["Youth Men", countByVineCategory(YOUNG_MEN_VINES)],
     ["Youth Women", countByVineCategory(YOUNG_WOMEN_VINES)],
@@ -115,10 +141,12 @@ export const exportCentralYearlySummaryReportExcel = async ({
     ["", ...monthLabels, "TOTAL"],
     ["Sunday Attendance", ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE")), totalOnsite],
     ["Sunday Attendance (Online)", ...months.map((month) => getMonthlyUniqueAttendance(month, "ONLINE")), totalOnline],
-    ["Youth Men", ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", YOUNG_MEN_VINES)), countByVineCategory(YOUNG_MEN_VINES)],
-    ["Youth Women", ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", YOUNG_WOMEN_VINES)), countByVineCategory(YOUNG_WOMEN_VINES)],
-    ["Men", ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", MEN_VINES)), countByVineCategory(MEN_VINES)],
-    ["Women", ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", WOMEN_VINES)), countByVineCategory(WOMEN_VINES)],
+    ...(!isVineScoped ? [
+      ["Youth Men", ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", YOUNG_MEN_VINES)), countByVineCategory(YOUNG_MEN_VINES)],
+      ["Youth Women", ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", YOUNG_WOMEN_VINES)), countByVineCategory(YOUNG_WOMEN_VINES)],
+      ["Men", ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", MEN_VINES)), countByVineCategory(MEN_VINES)],
+      ["Women", ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", WOMEN_VINES)), countByVineCategory(WOMEN_VINES)],
+    ] : []),
     ["Total Attendance", ...months.map((month) => getMonthlyUniqueTotal(month)), totalSundayAttendance],
   ];
 
@@ -148,8 +176,21 @@ export const exportCentralYearlySummaryReportExcel = async ({
     ["Outreach Disciples", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   ];
 
-  saveExcelWorkbook(`${family || "Central"}-Yearly-Summary-Report-${selectedYear}`, [
-    { name: "Summary", rows: [["Report Type", `CENTRAL ${family} YEARLY SUMMARY REPORT`], ["Year", selectedYear], ["Date Exported", new Date().toLocaleDateString()], [], ["Section", "Value"]] },
+  const vineLabel = selectedVineInfo?.name || `Vine-${selectedVine}`;
+  const reportTitle = isVineScoped
+    ? `${family || "Central"} ${vineLabel} YEARLY SUMMARY REPORT`
+    : `CENTRAL ${family} YEARLY SUMMARY REPORT`;
+  const summaryRows = [
+    ["Report Type", reportTitle],
+    ["Year", selectedYear],
+    ...(isVineScoped ? [["Vine", selectedVineInfo?.name || `Vine #${selectedVine}`]] : []),
+    ["Date Exported", new Date().toLocaleDateString()],
+    [],
+    ["Section", "Value"],
+  ];
+
+  saveExcelWorkbook(`${family || "Central"}-${isVineScoped ? `${vineLabel}-` : ""}Yearly-Summary-Report-${selectedYear}`, [
+    { name: "Summary", rows: summaryRows },
     { name: "Church Attendance", rows: departmentTotals },
     { name: "Sunday Attendance", rows: sundayTable },
     { name: "New Believers", rows: newBelieversTable },
@@ -164,6 +205,7 @@ export const generateCentralYearlySummaryReport = async ({
   vines = [],
   webAppUrl,
   selectedYear = new Date().getFullYear(),
+  selectedVine = "",
 }) => {
   const doc = new jsPDF("p", "mm", "a4");
 
@@ -227,23 +269,30 @@ const getHighestMonthlyValue = (values) =>
   };
 
   const yearData = await fetchYearlyData();
+  const isVineScoped = selectedVine !== "" && selectedVine != null;
+  const selectedVineInfo = vines.find((vine) => String(vine.id) === String(selectedVine));
+  const getMonthRows = (monthName) =>
+    (yearData[monthName] || []).filter(
+      (row) => !isVineScoped || String(row.v_id) === String(selectedVine)
+    );
 
   const uniqueMembers = new Map();
 
-  Object.values(yearData).forEach((rows = []) => {
+  months.forEach((month) => {
+    const rows = getMonthRows(month);
     rows.forEach((row) => {
       if (!row?.id) return;
 
       const key = String(row.id);
       if (!uniqueMembers.has(key)) {
         uniqueMembers.set(key, {
+          ...row,
           id: row.id,
           first_name: row.first_name || "",
           last_name: row.last_name || "",
           is_reg: isChecked(row.is_reg),
           v_id: row.v_id ?? "",
           type: String(row.type || "").trim() || "disciple",
-          ...row,
         });
       }
     });
@@ -255,7 +304,7 @@ const getHighestMonthlyValue = (values) =>
     const uniqueIds = new Set();
 
     months.forEach((month) => {
-      (yearData[month] || []).forEach((row) => {
+      getMonthRows(month).forEach((row) => {
         const hasValue = String(row[field] || "").trim() !== "";
         const id = String(row.id || "").trim();
 
@@ -271,7 +320,7 @@ const getHighestMonthlyValue = (values) =>
   const countFieldForMonth = (field, monthName) => {
     const uniqueIds = new Set();
 
-    (yearData[monthName] || []).forEach((row) => {
+    getMonthRows(monthName).forEach((row) => {
       const hasValue = String(row[field] || "").trim() !== "";
       const id = String(row.id || "").trim();
 
@@ -302,7 +351,7 @@ const getHighestMonthlyValue = (values) =>
     const uniqueIds = new Set();
 
     months.forEach((month) => {
-      (yearData[month] || []).forEach((member) => {
+      getMonthRows(month).forEach((member) => {
         const id = String(member.id || "").trim();
         if (!id) return;
 
@@ -324,7 +373,7 @@ const getHighestMonthlyValue = (values) =>
     const uniqueIds = new Set();
 
     months.forEach((month) => {
-      (yearData[month] || []).forEach((member) => {
+      getMonthRows(month).forEach((member) => {
         const id = String(member.id || "").trim();
         if (!id) return;
         if (!vineIds.includes(Number(member.v_id))) return;
@@ -346,7 +395,7 @@ const getHighestMonthlyValue = (values) =>
   const getMonthlyUniqueAttendance = (monthName, attendance, vineIds = null) => {
     const uniqueIds = new Set();
 
-    (yearData[monthName] || []).forEach((member) => {
+    getMonthRows(monthName).forEach((member) => {
       const id = String(member.id || "").trim();
       if (!id) return;
       if (vineIds && !vineIds.includes(Number(member.v_id))) return;
@@ -361,7 +410,7 @@ const getHighestMonthlyValue = (values) =>
   const getMonthlyUniqueTotal = (monthName, vineIds = null) => {
     const uniqueIds = new Set();
 
-    (yearData[monthName] || []).forEach((member) => {
+    getMonthRows(monthName).forEach((member) => {
       const id = String(member.id || "").trim();
       if (!id) return;
       if (vineIds && !vineIds.includes(Number(member.v_id))) return;
@@ -387,8 +436,6 @@ const getHighestMonthlyValue = (values) =>
   ]).size;
 
   const totalMembers = members.length;
-
-  const getMonthRows = (monthName) => yearData[monthName] || [];
 
   const getMonthCountByType = (type, monthName) =>
     getMonthRows(monthName).filter((m) => {
@@ -504,9 +551,15 @@ const countYearlyActiveDisciples = () => {
   return uniqueIds.size;
 };
 
-  const departmentTotals = [
+  const departmentTotals = isVineScoped ? [
     ["I. Church Attendance", "TOTAL"],
-    ["2026 Target", ""],
+    ["Vine", selectedVineInfo?.name || `Vine #${selectedVine}`],
+    ["Members", totalMembers],
+    ["Registered Members", members.filter((member) => member.is_reg).length],
+    ["Active Members", totalSundayAttendance],
+  ] : [
+    ["I. Church Attendance", "TOTAL"],
+    [`${selectedYear} Target`, ""],
     ["Registered Disciples", totalMembers],
     ["Youth Men", countByVineCategory(YOUNG_MEN_VINES)],
     ["Youth Women", countByVineCategory(YOUNG_WOMEN_VINES)],
@@ -526,26 +579,28 @@ const countYearlyActiveDisciples = () => {
       ...months.map((month) => getMonthlyUniqueAttendance(month, "ONLINE")),
       totalOnline,
     ],
-    [
-      "Youth Men",
-      ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", YOUNG_MEN_VINES)),
-      countCategoryAttendance(YOUNG_MEN_VINES, "ONSITE"),
-    ],
-    [
-      "Youth Women",
-      ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", YOUNG_WOMEN_VINES)),
-      countCategoryAttendance(YOUNG_WOMEN_VINES, "ONSITE"),
-    ],
-    [
-      "Men",
-      ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", MEN_VINES)),
-      countCategoryAttendance(MEN_VINES, "ONSITE"),
-    ],
-    [
-      "Women",
-      ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", WOMEN_VINES)),
-      countCategoryAttendance(WOMEN_VINES, "ONSITE"),
-    ],
+    ...(!isVineScoped ? [
+      [
+        "Youth Men",
+        ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", YOUNG_MEN_VINES)),
+        countCategoryAttendance(YOUNG_MEN_VINES, "ONSITE"),
+      ],
+      [
+        "Youth Women",
+        ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", YOUNG_WOMEN_VINES)),
+        countCategoryAttendance(YOUNG_WOMEN_VINES, "ONSITE"),
+      ],
+      [
+        "Men",
+        ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", MEN_VINES)),
+        countCategoryAttendance(MEN_VINES, "ONSITE"),
+      ],
+      [
+        "Women",
+        ...months.map((month) => getMonthlyUniqueAttendance(month, "ONSITE", WOMEN_VINES)),
+        countCategoryAttendance(WOMEN_VINES, "ONSITE"),
+      ],
+    ] : []),
     [
       "Total Attendance",
       ...months.map((month) => getMonthlyUniqueTotal(month)),
@@ -716,16 +771,22 @@ const totalActiveDisciples = countYearlyActiveDisciples();
   });
 
   doc.setFontSize(12);
-  doc.text(`CENTRAL ${family} YEARLY SUMMARY REPORT`, 105, 22, {
+  const reportTitle = isVineScoped
+    ? `${family || "Central"} ${selectedVineInfo?.name || `Vine #${selectedVine}`} YEARLY SUMMARY REPORT`
+    : `CENTRAL ${family} YEARLY SUMMARY REPORT`;
+  doc.text(reportTitle, 105, 22, {
     align: "center",
   });
 
   doc.setFontSize(10);
   doc.text(`Year: ${selectedYear}`, 14, 32);
   doc.text(`Date Exported: ${new Date().toLocaleDateString()}`, 145, 32);
+  if (isVineScoped) {
+    doc.text(`Vine: ${selectedVineInfo?.name || `Vine #${selectedVine}`}`, 14, 38);
+  }
 
   autoTable(doc, {
-    startY: 42,
+    startY: isVineScoped ? 45 : 42,
     head: [departmentTotals[0]],
     body: departmentTotals.slice(1),
     theme: "grid",
@@ -793,4 +854,12 @@ const totalActiveDisciples = countYearlyActiveDisciples();
   const blob = doc.output("blob");
   const url = URL.createObjectURL(blob);
   window.open(url);
+};
+
+export const generateSelectedVineYearlySummaryReport = async (options = {}) => {
+  if (!options.selectedVine) {
+    throw new Error("Select a vine before generating its yearly summary.");
+  }
+
+  return generateCentralYearlySummaryReport(options);
 };

@@ -13,6 +13,7 @@ import {
 } from "./report/monthlyReport";
 import {
   generateCentralYearlySummaryReport,
+  generateSelectedVineYearlySummaryReport,
   exportCentralYearlySummaryReportExcel,
 } from "./report/yearlySummaryReport";
 import {
@@ -284,6 +285,10 @@ const handleChange = (e) => {
         case "centralYearlySummary":
           if (allData.length === 0 || vines.length === 0) return;
           await exportCentralYearlySummaryReportExcel({ family, allData, vines, webAppUrl });
+          return;
+        case "vineYearlySummary":
+          if (!selectedVine || vines.length === 0) return;
+          await exportCentralYearlySummaryReportExcel({ family, allData, vines, webAppUrl, selectedVine });
           return;
         case "vineYearly":
           if (vines.length === 0) return;
@@ -1174,6 +1179,40 @@ const activities = [
   {yearlyLoading ? "Generating Summary..." : "Generate Yearly Summary Report"}
 </button>
 
+<button
+  onClick={async () => {
+    try {
+      setYearlyLoading(true);
+
+      await generateSelectedVineYearlySummaryReport({
+        family,
+        allData,
+        vines,
+        webAppUrl,
+        selectedVine,
+      });
+
+      notify?.success("Selected vine yearly summary PDF generated");
+    } catch (err) {
+      console.error(err);
+      notify?.error("Failed to generate selected vine yearly summary PDF");
+    } finally {
+      setYearlyLoading(false);
+    }
+  }}
+  disabled={yearlyLoading || loading || !selectedVine || vines.length === 0}
+  style={{
+    background: yearlyLoading ? "#555" : "#0f766e",
+    color: "#fff",
+    padding: "8px 14px",
+    borderRadius: 6,
+    cursor: yearlyLoading || loading || !selectedVine || vines.length === 0 ? "not-allowed" : "pointer",
+    marginLeft: 8,
+  }}
+>
+  {yearlyLoading ? "Generating Vine Summary PDF..." : "Generate Selected Vine Yearly Summary PDF"}
+</button>
+
       
 <button
   onClick={async () => {
@@ -1242,11 +1281,12 @@ const activities = [
     <option value="centralWeekly" disabled={allData.length === 0}>Central Weekly Report</option>
     <option value="centralMonthly" disabled={allData.length === 0 || vines.length === 0}>Central Monthly Report</option>
     <option value="centralYearlySummary" disabled={allData.length === 0 || vines.length === 0}>Yearly Summary Report</option>
+    <option value="vineYearlySummary" disabled={!selectedVine || vines.length === 0}>Selected Vine Yearly Summary Report</option>
     <option value="vineYearly" disabled={vines.length === 0}>Yearly Vine Report</option>
   </select>
   <button
     onClick={handleExcelExport}
-    disabled={excelLoading || !excelReportType || (excelReportType === "vineWeekly" && (!selectedVine || members.length === 0)) || (excelReportType === "centralWeekly" && allData.length === 0) || (excelReportType === "centralMonthly" && (allData.length === 0 || vines.length === 0)) || (excelReportType === "centralYearlySummary" && (allData.length === 0 || vines.length === 0)) || (excelReportType === "vineYearly" && vines.length === 0)}
+    disabled={excelLoading || !excelReportType || (excelReportType === "vineWeekly" && (!selectedVine || members.length === 0)) || (excelReportType === "centralWeekly" && allData.length === 0) || (excelReportType === "centralMonthly" && (allData.length === 0 || vines.length === 0)) || (excelReportType === "centralYearlySummary" && (allData.length === 0 || vines.length === 0)) || (excelReportType === "vineYearlySummary" && (!selectedVine || vines.length === 0)) || (excelReportType === "vineYearly" && vines.length === 0)}
     style={{
       background: excelLoading ? "#4b5563" : "#14532d",
       color: "#fff",
@@ -1258,6 +1298,7 @@ const activities = [
         (excelReportType === "centralWeekly" && allData.length === 0) ||
         (excelReportType === "centralMonthly" && (allData.length === 0 || vines.length === 0)) ||
         (excelReportType === "centralYearlySummary" && (allData.length === 0 || vines.length === 0)) ||
+        (excelReportType === "vineYearlySummary" && (!selectedVine || vines.length === 0)) ||
         (excelReportType === "vineYearly" && vines.length === 0)
           ? "not-allowed"
           : "pointer",
