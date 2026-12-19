@@ -29,6 +29,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import {
@@ -309,7 +310,7 @@ const handleChange = (e) => {
     }
   };
 
-  const handleSelectedVineAttendanceTotalsReport = async (sortBy) => {
+  const handleSelectedVineAttendanceTotalsReport = async (sortBy, attendanceMode = "all") => {
     try {
       setYearlyLoading(true);
       await generateSelectedVineYearlyAttendanceTotalsReport({
@@ -318,6 +319,7 @@ const handleChange = (e) => {
         vines,
         selectedVine,
         sortBy,
+        attendanceMode,
       });
       notify?.success("Selected vine yearly attendance totals PDF generated");
     } catch (err) {
@@ -1292,10 +1294,17 @@ const activities = [
   </DropdownMenuTrigger>
   <DropdownMenuContent align="start" className="min-w-64">
     <DropdownMenuItem onSelect={() => handleSelectedVineAttendanceTotalsReport("lastName")}>
-      Sorted by Alphabetical Last Name
+      Onsite + online — alphabetical last name
     </DropdownMenuItem>
     <DropdownMenuItem onSelect={() => handleSelectedVineAttendanceTotalsReport("highestToLowest")}>
-      Sorted by Highest to Lowest
+      Onsite + online — highest to lowest
+    </DropdownMenuItem>
+    <DropdownMenuSeparator />
+    <DropdownMenuItem onSelect={() => handleSelectedVineAttendanceTotalsReport("lastName", "onsiteOnly")}>
+      Onsite only — alphabetical last name
+    </DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => handleSelectedVineAttendanceTotalsReport("highestToLowest", "onsiteOnly")}>
+      Onsite only — highest to lowest
     </DropdownMenuItem>
   </DropdownMenuContent>
 </DropdownMenu>

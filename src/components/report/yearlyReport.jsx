@@ -334,6 +334,7 @@ export const generateSelectedVineYearlyAttendanceTotalsReport = async ({
   selectedVine,
   selectedYear = new Date().getFullYear(),
   sortBy = "lastName",
+  attendanceMode = "all",
 }) => {
   if (!selectedVine) {
     throw new Error("Select a vine before generating the yearly attendance totals report.");
@@ -357,7 +358,12 @@ export const generateSelectedVineYearlyAttendanceTotalsReport = async ({
   }
   const result = await response.json();
   const yearData = result.data || {};
-  const isPresent = (value) => /ONSITE|ONLINE/i.test(String(value ?? ""));
+  const isPresent = (value) => {
+    const attendance = String(value ?? "").toUpperCase();
+    return attendanceMode === "onsiteOnly"
+      ? attendance.includes("ONSITE")
+      : attendance.includes("ONSITE") || attendance.includes("ONLINE");
+  };
   const membersById = new Map();
   const monthlyAttendanceByMember = new Map();
 
@@ -435,7 +441,7 @@ export const generateSelectedVineYearlyAttendanceTotalsReport = async ({
   doc.text(`Exported: ${exportDate}`, 14, 38);
   doc.text(`Year: ${selectedYear}`, 14, 43);
   doc.text(
-    `Monthly values count attended weeks (onsite or online). Sorted by ${sortBy === "highestToLowest" ? "highest yearly attendance to lowest" : "alphabetical last name"}.`,
+    `Monthly values count ${attendanceMode === "onsiteOnly" ? "onsite weeks only" : "onsite and online weeks"}. Sorted by ${sortBy === "highestToLowest" ? "highest yearly attendance to lowest" : "alphabetical last name"}.`,
     14,
     48
   );
@@ -465,5 +471,6 @@ export const generateSelectedVineYearlyAttendanceTotalsReport = async ({
 
   const fileLabel = vineName.replace(/[<>:"/\\|?*]/g, "-").trim();
   const sortSuffix = sortBy === "highestToLowest" ? "Highest-to-Lowest" : "Alphabetical-Last-Name";
-  doc.save(`${family || "Family"}-${fileLabel}-Yearly-Attendance-Totals-${sortSuffix}-${selectedYear}.pdf`);
+  const attendanceSuffix = attendanceMode === "onsiteOnly" ? "Onsite-Only" : "Onsite-and-Online";
+  doc.save(`${family || "Family"}-${fileLabel}-Yearly-Attendance-Totals-${attendanceSuffix}-${sortSuffix}-${selectedYear}.pdf`);
 };
