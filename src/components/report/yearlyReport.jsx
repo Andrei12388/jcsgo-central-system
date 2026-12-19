@@ -326,3 +326,144 @@ export const generateVineYearlyReport = async ({
   const url = URL.createObjectURL(blob);
   window.open(url);
 };
+
+export const generateSelectedVineYearlyAttendanceTotalsReport = async ({
+  family,
+  webAppUrl,
+  vines = [],
+  selectedVine,
+  selectedYear = new Date().getFullYear(),
+  sortBy = "lastName",
+}) => {
+  if (!selectedVine) {
+    throw new Error("Select a vine before generating the yearly attendance totals report.");
+  }
+
+  if (!webAppUrl) {
+    throw new Error("The attendance data URL is unavailable.");
+  }
+
+  const months = [
+    "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE",
+    "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER",
+  ];
+  const monthLabels = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+  const vine = vines.find((item) => String(item.id) === String(selectedVine));
+  const vineName = vine?.name || `Vine #${selectedVine}`;
+
+  const response = await fetch(`${webAppUrl}?action=getYearlyData`);
+  if (!response.ok) {
+    throw new Error(`Unable to retrieve yearly attendance data (${response.status}).`);
+  }
+  const result = await response.json();
+  const yearData = result.data || {};
+  const isPresent = (value) => /ONSITE|ONLINE/i.test(String(value ?? ""));
+  const membersById = new Map();
+  const monthlyAttendanceByMember = new Map();
+
+  months.forEach((month, monthIndex) => {
+    const monthRows = (yearData[month] || []).filter(
+      (row) => String(row.v_id) === String(selectedVine) && row?.id
+    );
+
+    monthRows.forEach((row) => {
+      const memberId = String(row.id);
+      if (!membersById.has(memberId)) {
+        membersById.set(memberId, {
+          id: row.id,
+          first_name: row.first_name || "",
+          last_name: row.last_name || "",
+          is_reg: row.is_reg === true || row.is_reg === 1 || ["1", "YES", "TRUE"].includes(String(row.is_reg ?? "").toUpperCase()),
+        });
+      }
+
+      if (!monthlyAttendanceByMember.has(memberId)) {
+        monthlyAttendanceByMember.set(memberId, Array(12).fill(0));
+      }
+
+      const attendanceCount = ["WEEK1", "WEEK2", "WEEK3", "WEEK4", "WEEK5"]
+        .reduce((count, week) => count + (isPresent(row[week]) ? 1 : 0), 0);
+      const monthlyCounts = monthlyAttendanceByMember.get(memberId);
+      monthlyCounts[monthIndex] = Math.max(monthlyCounts[monthIndex], attendanceCount);
+    });
+  });
+
+  const members = Array.from(membersById.values());
+  const getYearlyAttendance = (member) =>
+    (monthlyAttendanceByMember.get(String(member.id)) || []).reduce((sum, count) => sum + count, 0);
+
+  members.sort((a, b) => {
+    if (sortBy === "highestToLowest") {
+      return getYearlyAttendance(b) - getYearlyAttendance(a) ||
+        `${a.last_name} ${a.first_name}`.localeCompare(`${b.last_name} ${b.first_name}`);
+    }
+    return `${a.last_name} ${a.first_name}`.localeCompare(`${b.last_name} ${b.first_name}`);
+  });
+  const monthlyTotals = Array(12).fill(0);
+  const body = members.map((member) => {
+    const monthlyCounts = monthlyAttendanceByMember.get(String(member.id)) || Array(12).fill(0);
+    const yearlyTotal = monthlyCounts.reduce((sum, count) => sum + count, 0);
+    monthlyCounts.forEach((count, index) => {
+      monthlyTotals[index] += count;
+    });
+    return [
+      `${member.first_name} ${member.last_name}`.trim(),
+      ...monthlyCounts,
+      yearlyTotal,
+    ];
+  });
+  body.push([
+    "TOTAL ATTENDANCE",
+    ...monthlyTotals,
+    monthlyTotals.reduce((sum, count) => sum + count, 0),
+  ]);
+
+  const doc = new jsPDF("l", "mm", "a4");
+  const exportDate = new Date().toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+
+  doc.setFontSize(14);
+  doc.text("JESUS CHRIST SAVES GLOBAL OUTREACH", 148.5, 13, { align: "center" });
+  doc.setFontSize(12);
+  doc.text(`${family} YEARLY VINE ATTENDANCE TOTALS REPORT`, 148.5, 20, { align: "center" });
+  doc.setFontSize(9);
+  doc.text(`Vine: ${vineName}`, 14, 28);
+  doc.text(`Total Members: ${members.length}`, 14, 33);
+  doc.text(`Exported: ${exportDate}`, 14, 38);
+  doc.text(`Year: ${selectedYear}`, 14, 43);
+  doc.text(
+    `Monthly values count attended weeks (onsite or online). Sorted by ${sortBy === "highestToLowest" ? "highest yearly attendance to lowest" : "alphabetical last name"}.`,
+    14,
+    48
+  );
+
+  autoTable(doc, {
+    startY: 52,
+    head: [["MEMBER", ...monthLabels, "YEAR TOTAL"]],
+    body,
+    theme: "grid",
+    styles: { fontSize: 7, halign: "center", cellPadding: 1.5 },
+    headStyles: { fillColor: [15, 118, 110], textColor: 255 },
+    columnStyles: { 0: { cellWidth: 48 }, 13: { cellWidth: 22, fontStyle: "bold" } },
+    didParseCell: (data) => {
+      if (data.section !== "body") return;
+      if (data.row.index === members.length) {
+        data.cell.styles.fillColor = [226, 232, 240];
+        data.cell.styles.fontStyle = "bold";
+        return;
+      }
+      if (data.column.index === 0 && members[data.row.index]?.is_reg) {
+        data.cell.styles.fillColor = [34, 197, 94];
+        data.cell.styles.textColor = [255, 255, 255];
+        data.cell.styles.fontStyle = "bold";
+      }
+    },
+  });
+
+  const fileLabel = vineName.replace(/[<>:"/\\|?*]/g, "-").trim();
+  const sortSuffix = sortBy === "highestToLowest" ? "Highest-to-Lowest" : "Alphabetical-Last-Name";
+  doc.save(`${family || "Family"}-${fileLabel}-Yearly-Attendance-Totals-${sortSuffix}-${selectedYear}.pdf`);
+};

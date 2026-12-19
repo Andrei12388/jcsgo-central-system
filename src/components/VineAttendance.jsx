@@ -18,12 +18,19 @@ import {
 } from "./report/yearlySummaryReport";
 import {
   generateVineYearlyReport,
+  generateSelectedVineYearlyAttendanceTotalsReport,
   exportVineYearlyReportExcel,
 } from "./report/yearlyReport";
 import { getSelectedWeekSunday } from "./report/weeklyReport";
 import LoadingSpinner from "./ui/LoadingSpinner";
 import FaqButton from "./ui/faqButton";
 import StatsChart from "./report/StatsChart";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import {
   generateCentralWeeklyReport,
   exportCentralWeeklyReportExcel,
@@ -299,6 +306,25 @@ const handleChange = (e) => {
       }
     } finally {
       setExcelLoading(false);
+    }
+  };
+
+  const handleSelectedVineAttendanceTotalsReport = async (sortBy) => {
+    try {
+      setYearlyLoading(true);
+      await generateSelectedVineYearlyAttendanceTotalsReport({
+        family,
+        webAppUrl,
+        vines,
+        selectedVine,
+        sortBy,
+      });
+      notify?.success("Selected vine yearly attendance totals PDF generated");
+    } catch (err) {
+      console.error(err);
+      notify?.error("Failed to generate selected vine yearly attendance totals PDF");
+    } finally {
+      setYearlyLoading(false);
     }
   };
 
@@ -1246,6 +1272,33 @@ const activities = [
 >
   {yearlyLoading ? "Generating Yearly Report..." : "Generate Yearly Report"}
 </button>
+
+<DropdownMenu>
+  <DropdownMenuTrigger asChild>
+    <button
+      type="button"
+      disabled={yearlyLoading || loading || !selectedVine || vines.length === 0}
+      style={{
+        background: yearlyLoading ? "#555" : "#0f766e",
+        color: "#fff",
+        padding: "8px 14px",
+        borderRadius: 6,
+        cursor: yearlyLoading || loading || !selectedVine || vines.length === 0 ? "not-allowed" : "pointer",
+        marginLeft: 8,
+      }}
+    >
+      {yearlyLoading ? "Generating..." : "Yearly Attendance Totals ▾"}
+    </button>
+  </DropdownMenuTrigger>
+  <DropdownMenuContent align="start" className="min-w-64">
+    <DropdownMenuItem onSelect={() => handleSelectedVineAttendanceTotalsReport("lastName")}>
+      Sorted by Alphabetical Last Name
+    </DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => handleSelectedVineAttendanceTotalsReport("highestToLowest")}>
+      Sorted by Highest to Lowest
+    </DropdownMenuItem>
+  </DropdownMenuContent>
+</DropdownMenu>
 
           <button
   onClick={() => setShowQueryModal(true)}
